@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod material;
 mod render;
 mod scene;
 
@@ -61,6 +62,13 @@ impl App {
             match self.receive.try_recv() {
                 Ok(result) => {
                     let mut scene = result?;
+                    if let Some(texture) = scene.texture.take() {
+                        renderer.material(&texture);
+                        renderer.backend.push_str(" · Local");
+                    }
+                    if scene.fallback {
+                        renderer.backend.push_str(" · Material fallback");
+                    }
                     renderer.upload(&scene.mesh);
                     scene.mesh = Vec::new();
                     self.world = Some(scene);
@@ -194,7 +202,26 @@ fn run() -> Result<(), String> {
         .unwrap_or(0);
     let (send, receive) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = send.send(Scene::build(workers));
+        let result = Scene::build(workers).map(|mut scene| {
+            if let Ok(name) = std::env::var("MRE_MODEL") {
+                if !name.is_empty() && !smoke {
+                    match material::local(&name) {
+                        Ok(img) => scene.texture = Some(img),
+                        Err(e) => {
+                            scene.fallback = true;
+                            if let Some(dir) = std::env::var_os("APPDATA") {
+                                let logs = std::path::PathBuf::from(dir).join("MinecraftRust/logs");
+                                let _ = std::fs::create_dir_all(&logs);
+                                let _ =
+                                    std::fs::write(logs.join("material-error.txt"), e.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            scene
+        });
+        let _ = send.send(result);
     });
     let now = Instant::now();
     let mut app = App {

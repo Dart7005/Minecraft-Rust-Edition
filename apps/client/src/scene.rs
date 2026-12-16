@@ -12,6 +12,8 @@ pub struct Vertex {
 }
 
 pub struct Scene {
+    pub texture: Option<image::RgbaImage>,
+    pub fallback: bool,
     cells: Vec<OnceLock<Section>>,
     pub mesh: Vec<Vertex>,
     pub millis: f32,
@@ -76,6 +78,8 @@ impl Scene {
         let core = Core::new(limit).map_err(|e| e.to_string())?;
         let start = Instant::now();
         let mut scene = Self {
+            texture: None,
+            fallback: false,
             cells: (0..9).map(|_| OnceLock::new()).collect(),
             mesh: vec![],
             millis: 0.0,

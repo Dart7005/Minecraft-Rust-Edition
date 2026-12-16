@@ -14,6 +14,8 @@ type Error = Box<dyn std::error::Error>;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Profile {
+    #[serde(default)]
+    model: String,
     name: String,
     workers: usize,
 }
@@ -47,6 +49,7 @@ fn load(root: &Path) -> Result<Vec<Profile>, Error> {
     let path = root.join("profiles/local.json");
     if !path.try_exists()? {
         let profiles = vec![Profile {
+            model: String::new(),
             name: "Основной".into(),
             workers: 0,
         }];
@@ -107,7 +110,7 @@ fn adapters() -> String {
     names.join("\n")
 }
 
-fn start_client(limit: usize, smoke: bool) -> Result<std::process::Child, Error> {
+fn start_client(limit: usize, model: &str, smoke: bool) -> Result<std::process::Child, Error> {
     let dir = env::current_exe()?
         .parent()
         .ok_or("Missing launcher directory")?
@@ -120,6 +123,7 @@ fn start_client(limit: usize, smoke: bool) -> Result<std::process::Child, Error>
     let mut command = std::process::Command::new(&client);
     command
         .current_dir(&dir)
+        .env("MRE_MODEL", model)
         .env("MRE_WORKERS", limit.to_string());
     if smoke {
         command.arg("--smoke-test");
@@ -197,7 +201,7 @@ impl eframe::App for Launcher {
                         .add_enabled(self.client.is_none(), egui::Button::new("Запустить клиент"))
                         .clicked()
                     {
-                        match start_client(self.profiles[0].workers, false) {
+                        match start_client(self.profiles[0].workers,&self.profiles[0].model, false) {
                             Ok(child) => {
                                 self.client = Some(child);
                                 self.record("Клиент запущен".into())
@@ -229,8 +233,7 @@ impl eframe::App for Launcher {
                     if ui.button("Новый профиль").clicked() {
                         self.profiles.insert(
                             0,
-                            Profile {
-                                name: "Новый".into(),
+                            Profile {model:String::new(),name: "Новый".into(),
                                 workers: 0,
                             },
                         );
@@ -259,7 +262,9 @@ impl eframe::App for Launcher {
                 4 => {
                     ui.label("Локальная установка 1.20.1 · %APPDATA%\\.minecraft");
                     ui.label("Индексируются ссылки на доступные файлы по размеру и имени.");
-                    ui.label("Архив клиента не распаковывается. Лицензия не проверяется.");
+                    ui.label("Модель дорожки · cube_all · имя без пути и расширения");
+                    ui.text_edit_singleline(&mut self.profiles[0].model);
+                    ui.weak("Пустое поле оставляет стандартный материал. Чтение локального JAR без распаковки на диск.");
                     if self.job.is_none() {
                         if ui.button("Импортировать индекс ресурсов").clicked()
                         {
@@ -288,7 +293,7 @@ impl eframe::App for Launcher {
                 }
             }
             ui.add_space(20.0);
-            if matches!(self.page, 1 | 2) && ui.button("Сохранить профили").clicked()
+            if matches!(self.page, 1 | 2 | 4) && ui.button("Сохранить профили").clicked()
             {
                 let message = match save(&self.root, &self.profiles) {
                     Ok(()) => "Профили сохранены".into(),
@@ -342,7 +347,7 @@ fn launch() -> Result<(), Error> {
     let exe = env::current_exe()?;
     let checksum = integrity(&exe)?;
     if env::args_os().any(|a| a == "--client-test") {
-        if !start_client(2, true)?.wait()?.success() {
+        if !start_client(2, "", true)?.wait()?.success() {
             return Err("Client smoke test failed".into());
         }
         return Ok(());

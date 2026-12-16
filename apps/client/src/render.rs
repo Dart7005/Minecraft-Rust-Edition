@@ -1,5 +1,6 @@
 use crate::scene::Vertex;
 use glam::{Mat4, Vec3};
+use image::RgbaImage;
 use std::sync::Arc;
 use wgpu::{util::DeviceExt, *};
 use winit::window::Window;
@@ -36,7 +37,53 @@ fn depth(device: &Device, c: &SurfaceConfiguration) -> TextureView {
         .create_view(&Default::default())
 }
 
+fn bindings(
+    device: &Device,
+    queue: &Queue,
+    pipe: &RenderPipeline,
+    uniform: &Buffer,
+    image: &RgbaImage,
+) -> BindGroup {
+    let texture = device.create_texture_with_data(
+        queue,
+        &TextureDescriptor {
+            label: Some("path surface"),
+            size: Extent3d {
+                width: image.width(),
+                height: image.height(),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8UnormSrgb,
+            usage: TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        util::TextureDataOrder::LayerMajor,
+        image.as_raw(),
+    );
+    let view = texture.create_view(&Default::default());
+    device.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout: &pipe.get_bind_group_layout(0),
+        entries: &[
+            BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: BindingResource::TextureView(&view),
+            },
+        ],
+    })
+}
+
 impl Render {
+    pub fn material(&mut self, img: &RgbaImage) {
+        self.group = bindings(&self.device, &self.queue, &self.pipe, &self.uniform, img);
+    }
     pub async fn new(window: Arc<Window>) -> Result<Self, String> {
         let size = window.inner_size();
         let instance = Instance::new(&InstanceDescriptor {
@@ -106,14 +153,13 @@ impl Render {
             multiview: None,
             cache: None,
         });
-        let group = device.create_bind_group(&BindGroupDescriptor {
-            label: None,
-            layout: &pipe.get_bind_group_layout(0),
-            entries: &[BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
+        let group = bindings(
+            &device,
+            &queue,
+            &pipe,
+            &uniform,
+            &RgbaImage::from_pixel(1, 1, image::Rgba([250, 215, 166, 255])),
+        );
         Ok(Self {
             surface,
             config,
