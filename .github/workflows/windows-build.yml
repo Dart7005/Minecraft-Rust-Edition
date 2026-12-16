@@ -10,6 +10,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Validate PowerShell syntax
+        run: |
+          Get-ChildItem scripts/*.ps1 | ForEach-Object {
+            $issues = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$issues)
+            if ($issues) { throw $issues }
+          }
       - run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
       - uses: Swatinem/rust-cache@v2
         with:
