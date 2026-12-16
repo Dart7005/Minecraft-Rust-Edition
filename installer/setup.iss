@@ -1,7 +1,7 @@
 [Setup]
 AppId=MinecraftRustIndependentLauncher
 AppName=Minecraft Rust Edition
-AppVersion=0.1.0-alpha
+AppVersion=0.2.0-alpha
 DefaultDirName={localappdata}\Programs\MinecraftRust
 DefaultGroupName=Minecraft Rust Edition
 PrivilegesRequired=lowest
@@ -35,6 +35,9 @@ Name: "{app}\libraries"
 [Files]
 Source: "..\dist\MinecraftRustLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\MinecraftRustLauncher.sha256"; DestDir: "{app}"; Flags: ignoreversion
+
+Source: "..\dist\engine\MinecraftRust.exe"; DestDir: "{app}\engine"; Flags: ignoreversion
+Source: "..\dist\engine\MinecraftRust.sha256"; DestDir: "{app}\engine"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Minecraft Rust Launcher"; Filename: "{app}\MinecraftRustLauncher.exe"

@@ -1,0 +1,16 @@
+[package]
+name = "client"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "MinecraftRust"
+path = "src/main.rs"
+
+[dependencies]
+native-core = { path = "../../engine/core" }
+winit = "0.30"
+wgpu = "24"
+pollster = "0.4"
+glam = "0.29"
+bytemuck = { version = "1", features = ["derive"] }

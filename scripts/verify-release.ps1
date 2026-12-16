@@ -4,9 +4,9 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use an isolated GitHub-hosted Windows runner for install tests.'
 }
 $lines = @(Get-Content dist/SHA256SUMS.txt)
-if ($lines.Count -lt 6) { throw 'Missing release checksums' }
+if ($lines.Count -lt 8) { throw 'Missing release checksums' }
 foreach ($line in $lines) {
-    if ($line -notmatch '^([A-Fa-f0-9]{64})  ([a-zA-Z0-9_.-]+)$') { throw 'Invalid checksum line' }
+    if ($line -notmatch '^([A-Fa-f0-9]{64})  ((?:engine/)?[a-zA-Z0-9_.-]+)$') { throw 'Invalid checksum line' }
     $expected = $Matches[1]
     $filename = $Matches[2]
     if ((Get-FileHash "dist/$filename").Hash -ne $expected) { throw 'Checksum mismatch' }
@@ -24,12 +24,14 @@ $userData = Join-Path $env:APPDATA 'MinecraftRust/saves'
 New-Item -ItemType Directory -Force $userData | Out-Null
 $marker = Join-Path $userData 'retention-test.txt'
 Set-Content $marker 'keep'
+Invoke-CheckedProgram "$root/portable/MinecraftRustLauncher.exe" '--client-test'
 foreach ($lang in 'english','russian') {
     Invoke-CheckedProgram "$PWD/dist/MinecraftRustSetup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=$lang /DIR=""$install"""
     $exe = "$install/MinecraftRustLauncher.exe"
     if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist/MinecraftRustLauncher.exe).Hash) { throw 'Installed file mismatch' }
     Invoke-CheckedProgram $exe '--self-test'
+    Invoke-CheckedProgram $exe '--client-test'
 }
 Invoke-CheckedProgram "$install/unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-if (Test-Path $exe) { throw 'Uninstall failed' }
+if ((Test-Path $exe) -or (Test-Path "$install/engine/MinecraftRust.exe")) { throw 'Uninstall failed' }
 if ((Get-Content $marker) -ne 'keep') { throw 'User data lost' }

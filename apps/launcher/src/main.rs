@@ -107,7 +107,28 @@ fn adapters() -> String {
     names.join("\n")
 }
 
+fn start_client(limit: usize, smoke: bool) -> Result<std::process::Child, Error> {
+    let dir = env::current_exe()?
+        .parent()
+        .ok_or("Missing launcher directory")?
+        .to_owned();
+    let client = dir.join("engine/MinecraftRust.exe");
+    if !client.with_extension("sha256").is_file() {
+        return Err("Нет контрольной суммы клиента".into());
+    }
+    integrity(&client)?;
+    let mut command = std::process::Command::new(&client);
+    command
+        .current_dir(&dir)
+        .env("MRE_WORKERS", limit.to_string());
+    if smoke {
+        command.arg("--smoke-test");
+    }
+    Ok(command.spawn()?)
+}
+
 struct Launcher {
+    client: Option<std::process::Child>,
     ui_test: bool,
     gpu: String,
     root: PathBuf,
@@ -166,12 +187,25 @@ impl eframe::App for Launcher {
             ui.add_space(24.0);
             match self.page {
                 0 => {
-                    ui.colored_label(green, "ЛАУНЧЕР  0.1.0   /   ALPHA");
+                    ui.colored_label(green, "ЛАУНЧЕР  0.2.0   /   ALPHA");
                     ui.add_space(12.0);
                     ui.heading(&self.profiles[0].name);
                     ui.label(&self.hardware);
                     ui.add_space(22.0);
-                    ui.label("Игровой клиент пока недоступен. Можно проверить работу ядра.");
+                    ui.label("Terraces  /  Тестовая сцена");
+                    if ui
+                        .add_enabled(self.client.is_none(), egui::Button::new("Запустить клиент"))
+                        .clicked()
+                    {
+                        match start_client(self.profiles[0].workers, false) {
+                            Ok(child) => {
+                                self.client = Some(child);
+                                self.record("Клиент запущен".into())
+                            }
+                            Err(e) => self.record(e.to_string()),
+                        }
+                    }
+                    ui.weak("ЛКМ — захват мыши · WASD · Пробел — прыжок · Esc — выход");
                     if ui.button("Перейти к тесту CPU").clicked() {
                         self.page = 2;
                     }
@@ -268,6 +302,19 @@ impl eframe::App for Launcher {
         if self.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if let Some(child) = &mut self.client {
+            match child.try_wait() {
+                Ok(None) => ctx.request_repaint_after(std::time::Duration::from_millis(500)),
+                Ok(Some(status)) => {
+                    self.client = None;
+                    self.record(format!("Клиент завершён · {status}"));
+                }
+                Err(e) => {
+                    self.client = None;
+                    self.record(e.to_string());
+                }
+            }
+        }
         if self.ui_test {
             if self.page + 1 == pages.len() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -294,6 +341,12 @@ fn main() -> Result<(), Error> {
 fn launch() -> Result<(), Error> {
     let exe = env::current_exe()?;
     let checksum = integrity(&exe)?;
+    if env::args_os().any(|a| a == "--client-test") {
+        if !start_client(2, true)?.wait()?.success() {
+            return Err("Client smoke test failed".into());
+        }
+        return Ok(());
+    }
     if env::args_os().any(|a| a == "--self-test") {
         let tmp = tempfile::tempdir()?;
         prepare(tmp.path())?;
@@ -325,6 +378,7 @@ fn launch() -> Result<(), Error> {
     );
     drop(core);
     let launcher = Launcher {
+        client: None,
         ui_test: sandbox.is_some(),
         gpu: adapters(),
         root,
