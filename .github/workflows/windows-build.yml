@@ -1,0 +1,26 @@
+name: Windows x64
+on: [push, workflow_dispatch, workflow_call]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-release
+          cache-on-failure: true
+      - run: cargo test --workspace --release
+      - run: ./scripts/build-windows.ps1
+      - run: ./scripts/build-installer.ps1
+      - run: ./scripts/verify-release.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MinecraftRust-Windows-x64
+          path: dist/
+          if-no-files-found: error
