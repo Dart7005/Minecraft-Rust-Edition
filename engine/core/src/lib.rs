@@ -19,7 +19,11 @@ impl Core {
         let logical = num_cpus::get();
         let physical = num_cpus::get_physical();
         let automatic = logical.saturating_sub(1).max(1);
-        let workers = if limit == 0 { automatic } else { limit.min(logical) };
+        let workers = if limit == 0 {
+            automatic
+        } else {
+            limit.min(logical)
+        };
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(workers)
             .thread_name(|i| format!("worker-{i}"))
@@ -70,7 +74,8 @@ impl Core {
             return Err("dependency cycle");
         }
         for batch in batches {
-            self.pool.install(|| batch.into_par_iter().for_each(&execute));
+            self.pool
+                .install(|| batch.into_par_iter().for_each(&execute));
         }
         Ok(start.elapsed())
     }

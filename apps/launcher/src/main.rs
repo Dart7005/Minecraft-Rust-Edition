@@ -75,7 +75,25 @@ fn benchmark(limit: usize) -> String {
     }
 }
 
+fn adapters() -> String {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN | wgpu::Backends::DX12,
+        ..Default::default()
+    });
+    let mut names = Vec::new();
+    for adapter in instance.enumerate_adapters(wgpu::Backends::VULKAN | wgpu::Backends::DX12) {
+        let info = adapter.get_info();
+        let compute = adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
+        names.push(format!("{} · {:?} · {:?} · Compute: {compute}", info.name, info.backend, info.device_type));
+    }
+    if names.is_empty() {
+        return "Vulkan / DX12 недоступны".into();
+    }
+    names.join("\n")
+}
+
 struct Launcher {
+    gpu: String,
     root: PathBuf,
     profiles: Vec<Profile>,
     page: usize,
@@ -171,7 +189,8 @@ impl eframe::App for Launcher {
                 _ => {
                     ui.label(&self.checksum);
                     ui.label(self.root.display().to_string());
-                    ui.label("GPU и VRAM · нет измерений");
+                    ui.label(&self.gpu);
+                    ui.label("VRAM · нет измерений");
                     ui.separator();
                     let logs = fs::read_to_string(self.root.join("logs/launcher.log")).unwrap_or_default();
                     for line in logs.lines().rev().take(6) {
@@ -202,6 +221,7 @@ fn main() -> Result<(), Error> {
         let profiles = load(tmp.path())?;
         save(tmp.path(), &profiles)?;
         Core::new(0)?.measure(512);
+        let _ = adapters();
         return Ok(());
     }
     let root = PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust");
@@ -211,6 +231,7 @@ fn main() -> Result<(), Error> {
     let hardware = format!("{} ядер · {} логических · авто: {}", core.physical, core.logical, core.workers());
     drop(core);
     let launcher = Launcher {
+        gpu: adapters(),
         root,
         profiles,
         hardware,
