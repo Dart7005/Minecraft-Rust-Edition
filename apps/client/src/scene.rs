@@ -16,7 +16,7 @@ pub struct Scene {
     pub texture: Option<image::RgbaImage>,
     pub fallback: bool,
     cells: Vec<OnceLock<Section>>,
-    pub mesh: Vec<Vertex>,
+    pub mesh: Vec<Vec<Vertex>>,
     pub millis: f32,
 }
 
@@ -169,7 +169,7 @@ impl Scene {
         })?;
         scene.mesh = meshes
             .into_iter()
-            .flat_map(|m| m.into_inner().unwrap())
+            .map(|m| m.into_inner().unwrap())
             .collect();
         scene.millis = start.elapsed().as_secs_f32() * 1000.;
         Ok(scene)
@@ -281,8 +281,16 @@ fn jump_lands_and_mesh_matches_world() {
         p.tick(&scene)
     }
     assert!((p.pos.y - y).abs() < 0.001);
-    assert!(!scene.mesh.is_empty());
-    for tri in scene.mesh.as_chunks::<3>().0 {
+    assert_eq!(scene.mesh.len(), 9);
+    assert!(scene
+        .mesh
+        .iter()
+        .all(|section| !section.is_empty() && section.len() % 3 == 0));
+    for tri in scene
+        .mesh
+        .iter()
+        .flat_map(|section| section.as_chunks::<3>().0)
+    {
         let [a, b, c] = [0, 1, 2].map(|i| Vec3::from_array(tri[i].position));
         let n = Vec3::from_array(tri[0].normal);
         assert_eq!((b - a).cross(c - a), n);

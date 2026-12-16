@@ -5,6 +5,45 @@ use std::sync::Arc;
 use wgpu::{util::DeviceExt, *};
 use winit::window::Window;
 
+// Reject a box only when every corner lies beyond the same clip plane.
+fn intersects(vp: Mat4, origin: Vec3) -> bool {
+    let mut common = 63u8;
+    for x in [0., 16.] {
+        for y in [0., 16.] {
+            for z in [0., 16.] {
+                let p = vp * (origin + Vec3::new(x, y, z)).extend(1.);
+                let outside = [
+                    p.x < -p.w,
+                    p.x > p.w,
+                    p.y < -p.w,
+                    p.y > p.w,
+                    p.z < 0.,
+                    p.z > p.w,
+                ];
+                let mut mask = 0u8;
+                for (i, flag) in outside.into_iter().enumerate() {
+                    mask |= u8::from(flag) << i;
+                }
+                common &= mask;
+                if common == 0 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn culling_keeps_near_plane_and_enclosing_sections() {
+    let vp = Mat4::perspective_rh(1.13, 1.5, 0.04, 120.);
+    assert!(intersects(vp, Vec3::splat(-8.)));
+    assert!(intersects(vp, Vec3::new(-8., -8., -1.)));
+    assert!(!intersects(vp, Vec3::new(-8., -8., 2.)));
+    assert!(!intersects(vp, Vec3::new(60., 0., -16.)));
+    assert!(!intersects(vp, Vec3::new(0., 0., -140.)));
+}
+
 pub struct Render {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
@@ -14,7 +53,8 @@ pub struct Render {
     depth: TextureView,
     uniform: Buffer,
     group: BindGroup,
-    mesh: Option<(Buffer, u32)>,
+    meshes: Vec<(Buffer, u32)>,
+    visible: Vec<bool>,
     pub backend: String,
 }
 
@@ -169,17 +209,24 @@ impl Render {
             depth,
             uniform,
             group,
-            mesh: None,
+            meshes: Vec::new(),
+            visible: Vec::new(),
             backend,
         })
     }
-    pub fn upload(&mut self, vertices: &[Vertex]) {
-        let buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
-            label: Some("visible faces"),
-            contents: bytemuck::cast_slice(vertices),
-            usage: BufferUsages::VERTEX,
-        });
-        self.mesh = Some((buffer, vertices.len() as u32));
+    pub fn upload(&mut self, sections: &[Vec<Vertex>]) {
+        self.visible = vec![true; sections.len()];
+        self.meshes = sections
+            .iter()
+            .map(|vertices| {
+                let buffer = self.device.create_buffer_init(&util::BufferInitDescriptor {
+                    label: Some("visible faces"),
+                    contents: bytemuck::cast_slice(vertices.as_slice()),
+                    usage: BufferUsages::VERTEX,
+                });
+                (buffer, vertices.len() as u32)
+            })
+            .collect();
     }
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
@@ -203,6 +250,10 @@ impl Render {
         let aspect = self.config.width as f32 / self.config.height as f32;
         let vp =
             Mat4::perspective_rh(1.13, aspect, 0.04, 120.) * Mat4::look_to_rh(eye, dir, Vec3::Y);
+        for (i, visible) in self.visible.iter_mut().enumerate() {
+            let origin = Vec3::new((i % 3) as f32 * 16., 0., (i / 3) as f32 * 16.);
+            *visible = intersects(vp, origin);
+        }
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::cast_slice(&vp.to_cols_array()));
         self.queue.write_buffer(
@@ -215,7 +266,7 @@ impl Render {
         self.encode(&mut encoder, &view);
         self.queue.submit([encoder.finish()]);
         frame.present();
-        Ok(self.mesh.is_some())
+        Ok(self.visible.iter().any(|v| *v))
     }
 
     fn encode(&self, encoder: &mut CommandEncoder, view: &TextureView) {
@@ -246,7 +297,10 @@ impl Render {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            if let Some((mesh, len)) = &self.mesh {
+            for ((mesh, len), visible) in self.meshes.iter().zip(&self.visible) {
+                if !visible {
+                    continue;
+                }
                 pass.set_pipeline(&self.pipe);
                 pass.set_bind_group(0, &self.group, &[]);
                 pass.set_vertex_buffer(0, mesh.slice(..));

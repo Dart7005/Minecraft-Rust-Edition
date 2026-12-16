@@ -27,6 +27,6 @@ jobs:
         with:
           name: MinecraftRust-Windows-x64
           path: dist
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.zip dist/*.txt dist/*.json dist/*.md dist/*.sha256 dist/engine/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
