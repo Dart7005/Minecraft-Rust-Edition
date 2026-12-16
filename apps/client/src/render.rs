@@ -129,7 +129,7 @@ impl Render {
                 buffers: &[VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
                     step_mode: VertexStepMode::Vertex,
-                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32],
+                    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32,3=>Float32x3],
                 }],
             },
             fragment: Some(FragmentState {
@@ -212,11 +212,18 @@ impl Render {
         );
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.encode(&mut encoder, &view);
+        self.queue.submit([encoder.finish()]);
+        frame.present();
+        Ok(self.mesh.is_some())
+    }
+
+    fn encode(&self, encoder: &mut CommandEncoder, view: &TextureView) {
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     resolve_target: None,
                     ops: Operations {
                         load: LoadOp::Clear(Color {
@@ -246,8 +253,83 @@ impl Render {
                 pass.draw(0..*len, 0..1);
             }
         }
+    }
+    /// Read an offscreen render only in the integration test. Normal frames never wait for readback.
+    pub fn verify_picture(&self, save: bool) -> Result<(), String> {
+        let w = self.config.width;
+        let h = self.config.height;
+        let stride = (w * 4).next_multiple_of(COPY_BYTES_PER_ROW_ALIGNMENT);
+        let extent = Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&TextureDescriptor {
+            label: Some("scene verification"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: self.config.format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let buffer = self.device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: u64::from(stride) * u64::from(h),
+            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.encode(&mut encoder, &texture.create_view(&Default::default()));
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: None,
+                },
+            },
+            extent,
+        );
         self.queue.submit([encoder.finish()]);
-        frame.present();
-        Ok(self.mesh.is_some())
+        let slice = buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = self.device.poll(Maintain::Wait);
+        rx.recv()
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        let data = slice.get_mapped_range();
+        let mut rgba = Vec::new();
+        for row in data.chunks_exact(stride as usize) {
+            rgba.extend_from_slice(&row[..w as usize * 4]);
+        }
+        let different = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[..3] != rgba[..3])
+            .count();
+        if different < rgba.len() / 80 {
+            return Err("no visible geometry in test frame".into());
+        }
+        if save {
+            if matches!(
+                self.config.format,
+                TextureFormat::Bgra8UnormSrgb | TextureFormat::Bgra8Unorm
+            ) {
+                for pixel in rgba.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2)
+                }
+            }
+            image::save_buffer("terraces.png", &rgba, w, h, image::ColorType::Rgba8)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 }

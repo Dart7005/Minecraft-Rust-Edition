@@ -9,6 +9,7 @@ pub struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
     material: u32,
+    lighting: [f32; 3],
 }
 
 pub struct Scene {
@@ -30,6 +31,11 @@ fn block(x: i32, y: i32, z: i32) -> u32 {
         return if a <= 2 || (b < 3 && a < 9) { 2 } else { 3 };
     }
     // Terracotta gate and suspended lantern.
+    if (18..=21).contains(&z)
+        && ((y == 10 && a <= 6) || (y == 11 && a <= 4 && (19..=20).contains(&z)))
+    {
+        return if y == 10 { 6 } else { 5 };
+    }
     if z == 20 || z == 19 {
         if (a == 4 && y <= 9) || (a <= 5 && y == 9) || (a == 3 && y == 8) {
             return if y == 9 { 5 } else { 1 };
@@ -85,14 +91,23 @@ impl Scene {
             millis: 0.0,
         };
         let meshes: Vec<OnceLock<Vec<Vertex>>> = (0..9).map(|_| OnceLock::new()).collect();
-        let tasks: Vec<_> = (0..18)
+        let lights = OnceLock::new();
+        let tasks: Vec<_> = (0..19)
             .map(|i| Task {
-                after: if i < 9 { vec![] } else { (0..9).collect() },
-                priority: u8::from(i % 9 == 4),
+                after: match i {
+                    0..=8 => vec![],
+                    9 => (0..9).collect(),
+                    _ => vec![9],
+                },
+                priority: u8::from(i == 4 || i == 14),
             })
             .collect();
         core.run(&tasks, |job| {
-            let i = job % 9;
+            if job == 9 {
+                lights.get_or_init(|| crate::light::Lights::bake(|p| scene.at(p)));
+                return;
+            }
+            let i = if job < 9 { job } else { job - 10 };
             let base = IVec3::new((i % 3) as i32 * 16, 0, (i / 3) as i32 * 16);
             if job < 9 {
                 let mut s = Section::filled(0);
@@ -130,7 +145,19 @@ impl Scene {
                         (1., 1.),
                         (-1., 1.),
                     ] {
+                        let air = (center + n * 0.5).floor().as_ivec3();
+                        let [sky, emission] = lights.get().unwrap().sample(air);
+                        let du = (u * a).as_ivec3();
+                        let dv = (v * b).as_ivec3();
+                        let sides =
+                            u8::from(scene.at(air + du) != 0) + u8::from(scene.at(air + dv) != 0);
+                        let occlusion = if sides == 2 {
+                            3
+                        } else {
+                            sides + u8::from(scene.at(air + du + dv) != 0)
+                        };
                         mesh.push(Vertex {
+                            lighting: [sky, emission, 1. - 0.16 * occlusion as f32],
                             position: (center + (u * a + v * b) * 0.5).to_array(),
                             normal: n.to_array(),
                             material: face.material,
@@ -179,12 +206,12 @@ pub struct Player {
 
 impl Default for Player {
     fn default() -> Self {
-        let pos = Vec3::new(24.5, 3., 32.5);
+        let pos = Vec3::new(24.5, 3., 34.5);
         Self {
             pos,
             prev: pos,
             yaw: 0.,
-            pitch: 0.09,
+            pitch: 0.155,
             keys: [false; 4],
             jump: false,
             speed: 0.,
@@ -263,4 +290,25 @@ fn jump_lands_and_mesh_matches_world() {
         assert_eq!(scene.at((center + n * 0.1).floor().as_ivec3()), 0);
         assert_ne!(scene.at((center - n * 0.1).floor().as_ivec3()), 0);
     }
+}
+
+#[test]
+fn wall_collision_and_diagonal_speed() {
+    let world = Scene::build(1).unwrap();
+    let mut player = Player {
+        keys: [true, false, false, true],
+        ..Default::default()
+    };
+    player.tick(&world);
+    assert!((player.pos.distance(player.prev) - 0.23).abs() < 0.001);
+    player.pos = Vec3::new(24.5, 3., 30.5);
+    player.keys = [false, false, false, true];
+    for _ in 0..40 {
+        player.tick(&world);
+    }
+    assert!((player.pos.x - 26.71).abs() < 0.001);
+    assert!(!world.blocked(player.pos));
+    player.keys = [true, false, false, true];
+    player.tick(&world);
+    assert!(player.pos.z < 30.5);
 }

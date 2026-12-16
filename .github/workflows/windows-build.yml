@@ -29,11 +29,6 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
       - run: Get-Content dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v6
-        with:
-          name: MinecraftRust-Windows-x64
-          path: dist/
-          if-no-files-found: error
       - name: Test native window and all launcher pages
         run: |
           $p = Start-Process ./dist/MinecraftRustLauncher.exe -ArgumentList '--ui-test' -PassThru
@@ -42,3 +37,19 @@ jobs:
             Get-Content "$env:APPDATA/MinecraftRust/logs/startup-error.txt" -ErrorAction Continue
             throw "Window test failed ($($p.ExitCode))"
           }
+      - name: Verify rendered geometry and save a test frame
+        run: |
+          $p = Start-Process ./dist/engine/MinecraftRust.exe -ArgumentList '--smoke-test --capture' -PassThru
+          if (!$p.WaitForExit(60000)) { throw 'Render test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Render failed ($($p.ExitCode))" }
+          if (!(Test-Path terraces.png)) { throw 'Missing test frame' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Terraces-frame
+          path: terraces.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MinecraftRust-Windows-x64
+          path: dist/
+          if-no-files-found: error

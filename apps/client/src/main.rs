@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod light;
 mod material;
 mod render;
 mod scene;
@@ -86,6 +87,7 @@ impl App {
             self.frames += 1
         }
         if self.smoke && self.frames >= 3 && self.ticks >= 2 {
+            renderer.verify_picture(std::env::args_os().any(|a| a == "--capture"))?;
             self.passed = true;
             events.exit();
             return Ok(());
