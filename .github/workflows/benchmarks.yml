@@ -1,0 +1,16 @@
+name: CPU benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'engine/core/**'
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo run --release -p native-core --example bench

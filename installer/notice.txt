@@ -1,0 +1,3 @@
+Independent alpha launcher. Includes a standalone test scene. No third-party game assets are bundled.
+Not affiliated with Mojang or Microsoft. This build is unsigned.
+User profiles and logs are stored separately and retained after uninstall.

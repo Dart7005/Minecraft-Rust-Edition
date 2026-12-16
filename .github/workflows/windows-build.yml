@@ -1,0 +1,55 @@
+name: Windows x64
+on: [push, workflow_dispatch, workflow_call]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate PowerShell syntax
+        run: |
+          Get-ChildItem scripts/*.ps1 | ForEach-Object {
+            $issues = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$issues)
+            if ($issues) { throw $issues }
+          }
+      - run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-release
+          cache-on-failure: true
+      - run: cargo test --workspace --release --locked
+      - run: ./scripts/build-windows.ps1
+      - run: ./scripts/build-installer.ps1
+      - run: ./scripts/verify-release.ps1
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      - run: Get-Content dist/SHA256SUMS.txt
+      - name: Test native window and all launcher pages
+        run: |
+          $p = Start-Process ./dist/MinecraftRustLauncher.exe -ArgumentList '--ui-test' -PassThru
+          if (!$p.WaitForExit(60000)) { throw 'Window test timed out' }
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:APPDATA/MinecraftRust/logs/startup-error.txt" -ErrorAction Continue
+            throw "Window test failed ($($p.ExitCode))"
+          }
+      - name: Verify rendered geometry and save a test frame
+        run: |
+          $p = Start-Process ./dist/engine/MinecraftRust.exe -ArgumentList '--smoke-test --capture' -PassThru
+          if (!$p.WaitForExit(60000)) { throw 'Render test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Render failed ($($p.ExitCode))" }
+          if (!(Test-Path terraces.png)) { throw 'Missing test frame' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Terraces-frame
+          path: terraces.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MinecraftRust-Windows-x64
+          path: dist/
+          if-no-files-found: error
