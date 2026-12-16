@@ -280,6 +280,18 @@ impl eframe::App for Launcher {
 }
 
 fn main() -> Result<(), Error> {
+    let result = launch();
+    if let Err(error) = &result {
+        if let Some(dir) = env::var_os("APPDATA") {
+            let logs = PathBuf::from(dir).join("MinecraftRust/logs");
+            let _ = fs::create_dir_all(&logs);
+            let _ = fs::write(logs.join("startup-error.txt"), format!("{error:?}"));
+        }
+    }
+    result
+}
+
+fn launch() -> Result<(), Error> {
     let exe = env::current_exe()?;
     let checksum = integrity(&exe)?;
     if env::args_os().any(|a| a == "--self-test") {
@@ -324,6 +336,7 @@ fn main() -> Result<(), Error> {
         status: String::new(),
     };
     let options = eframe::NativeOptions {
+        renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([850.0, 490.0])
             .with_min_inner_size([750.0, 460.0]),

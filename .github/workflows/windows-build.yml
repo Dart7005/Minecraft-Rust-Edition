@@ -3,6 +3,14 @@ on: [push, workflow_dispatch, workflow_call]
 permissions:
   contents: read
 jobs:
+  resolve:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo tree -p launcher --depth 1
+      - run: Get-Content Cargo.lock -Raw
   package:
     runs-on: windows-2022
     timeout-minutes: 45
@@ -22,6 +30,7 @@ jobs:
         with:
           shared-key: windows-release
           cache-on-failure: true
+      - run: cargo tree -p launcher --depth 1
       - run: cargo test --workspace --release --locked
       - run: ./scripts/build-windows.ps1
       - run: ./scripts/build-installer.ps1
@@ -38,4 +47,7 @@ jobs:
         run: |
           $p = Start-Process ./dist/MinecraftRustLauncher.exe -ArgumentList '--ui-test' -PassThru
           if (!$p.WaitForExit(60000)) { throw 'Window test timed out' }
-          if ($p.ExitCode -ne 0) { throw "Window test failed ($($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:APPDATA/MinecraftRust/logs/startup-error.txt" -ErrorAction Continue
+            throw "Window test failed ($($p.ExitCode))"
+          }
