@@ -19,9 +19,16 @@ jobs:
       - run: ./scripts/build-windows.ps1
       - run: ./scripts/build-installer.ps1
       - run: ./scripts/verify-release.ps1
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
       - run: Get-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v6
         with:
           name: MinecraftRust-Windows-x64
           path: dist/
           if-no-files-found: error
+      - name: Test native window and all launcher pages
+        run: |
+          $p = Start-Process ./dist/MinecraftRustLauncher.exe -ArgumentList '--ui-test' -PassThru
+          if (!$p.WaitForExit(60000)) { throw 'Window test timed out' }
+          if ($p.ExitCode -ne 0) { throw "Window test failed ($($p.ExitCode))" }

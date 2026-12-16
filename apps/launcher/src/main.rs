@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod assets;
+
 use eframe::egui::{self, Color32, RichText};
 use native_core::Core;
 use serde::{Deserialize, Serialize};
@@ -106,6 +108,7 @@ fn adapters() -> String {
 }
 
 struct Launcher {
+    ui_test: bool,
     gpu: String,
     root: PathBuf,
     profiles: Vec<Profile>,
@@ -133,7 +136,13 @@ impl Launcher {
 impl eframe::App for Launcher {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let green = Color32::from_rgb(103, 226, 158);
-        let pages = ["Обзор", "Профили", "Производительность", "Диагностика"];
+        let pages = [
+            "Обзор",
+            "Профили",
+            "Производительность",
+            "Диагностика",
+            "Ресурсы",
+        ];
         if self.job.as_ref().is_some_and(|job| job.is_finished()) {
             let result = self.job.take().unwrap().join();
             self.record(result.unwrap_or_else(|_| "Ошибка потока".into()));
@@ -211,7 +220,23 @@ impl eframe::App for Launcher {
                         }
                     } else {
                         ui.spinner();
-                        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                    }
+                }
+                4 => {
+                    ui.label("Локальная установка 1.20.1 · %APPDATA%\\.minecraft");
+                    ui.label("Индексируются ссылки на доступные файлы по размеру и имени.");
+                    ui.label("Архив клиента не распаковывается. Лицензия не проверяется.");
+                    if self.job.is_none() {
+                        if ui.button("Импортировать индекс ресурсов").clicked() {
+                            let parent = self.root.parent().unwrap_or(&self.root);
+                            let source = parent.join(".minecraft");
+                            let dest = self.root.join("assets");
+                            self.job = Some(thread::spawn(move || {
+                                assets::catalog(&source, &dest).unwrap_or_else(|e| e.to_string())
+                            }));
+                        }
+                    } else {
+                        ui.spinner();
                     }
                 }
                 _ => {
@@ -239,6 +264,17 @@ impl eframe::App for Launcher {
             ui.separator();
             ui.colored_label(green, &self.status);
         });
+        if self.job.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if self.ui_test {
+            if self.page + 1 == pages.len() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else {
+                self.page += 1;
+                ctx.request_repaint();
+            }
+        }
     }
 }
 
@@ -254,8 +290,15 @@ fn main() -> Result<(), Error> {
         let _ = adapters();
         return Ok(());
     }
-    let root =
-        PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust");
+    let sandbox = if env::args_os().any(|a| a == "--ui-test") {
+        Some(tempfile::tempdir()?)
+    } else {
+        None
+    };
+    let root = match &sandbox {
+        Some(dir) => dir.path().to_owned(),
+        None => PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust"),
+    };
     prepare(&root)?;
     let profiles = load(&root)?;
     let core = Core::new(0)?;
@@ -267,6 +310,7 @@ fn main() -> Result<(), Error> {
     );
     drop(core);
     let launcher = Launcher {
+        ui_test: sandbox.is_some(),
         gpu: adapters(),
         root,
         profiles,
