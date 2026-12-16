@@ -1,0 +1,32 @@
+name: Alpha release candidate
+on:
+  push:
+    tags: ['v*-alpha.*']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked
+  build:
+    needs: checks
+    uses: ./.github/workflows/windows-build.yml
+  draft:
+    needs: build
+    if: vars.ALLOW_RELEASE_DRAFT == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MinecraftRust-Windows-x64
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,3 +1,6 @@
+pub mod clock;
+pub mod section;
+
 use rayon::prelude::*;
 use std::time::{Duration, Instant};
 
