@@ -7,7 +7,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
@@ -15,11 +15,12 @@ jobs:
         with:
           shared-key: windows-release
           cache-on-failure: true
-      - run: cargo test --workspace --release
+      - run: cargo test --workspace --release --locked
       - run: ./scripts/build-windows.ps1
       - run: ./scripts/build-installer.ps1
       - run: ./scripts/verify-release.ps1
-      - uses: actions/upload-artifact@v4
+      - run: Get-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
         with:
           name: MinecraftRust-Windows-x64
           path: dist/

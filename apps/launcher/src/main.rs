@@ -18,7 +18,14 @@ struct Profile {
 
 fn prepare(root: &Path) -> io::Result<()> {
     for dir in [
-        "assets", "saves", "mods", "resourcepacks", "shaderpacks", "profiles", "config", "logs",
+        "assets",
+        "saves",
+        "mods",
+        "resourcepacks",
+        "shaderpacks",
+        "profiles",
+        "config",
+        "logs",
     ] {
         fs::create_dir_all(root.join(dir))?;
     }
@@ -83,8 +90,14 @@ fn adapters() -> String {
     let mut names = Vec::new();
     for adapter in instance.enumerate_adapters(wgpu::Backends::VULKAN | wgpu::Backends::DX12) {
         let info = adapter.get_info();
-        let compute = adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
-        names.push(format!("{} · {:?} · {:?} · Compute: {compute}", info.name, info.backend, info.device_type));
+        let compute = adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
+        names.push(format!(
+            "{} · {:?} · {:?} · Compute: {compute}",
+            info.name, info.backend, info.device_type
+        ));
     }
     if names.is_empty() {
         return "Vulkan / DX12 недоступны".into();
@@ -125,16 +138,19 @@ impl eframe::App for Launcher {
             let result = self.job.take().unwrap().join();
             self.record(result.unwrap_or_else(|_| "Ошибка потока".into()));
         }
-        egui::SidePanel::left("menu").resizable(false).exact_width(195.0).show(ctx, |ui| {
-            ui.add_space(28.0);
-            ui.heading(RichText::new("RUST  /  01").color(green));
-            ui.label("Minecraft Rust Launcher");
-            ui.add_space(36.0);
-            for (i, title) in pages.iter().enumerate() {
-                ui.selectable_value(&mut self.page, i, *title);
-                ui.add_space(10.0);
-            }
-        });
+        egui::SidePanel::left("menu")
+            .resizable(false)
+            .exact_width(195.0)
+            .show(ctx, |ui| {
+                ui.add_space(28.0);
+                ui.heading(RichText::new("RUST  /  01").color(green));
+                ui.label("Minecraft Rust Launcher");
+                ui.add_space(36.0);
+                for (i, title) in pages.iter().enumerate() {
+                    ui.selectable_value(&mut self.page, i, *title);
+                    ui.add_space(10.0);
+                }
+            });
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(28.0);
             ui.heading(RichText::new(pages[self.page]).size(28.0));
@@ -158,23 +174,35 @@ impl eframe::App for Launcher {
                         .selected_text(&self.profiles[0].name)
                         .show_ui(ui, |ui| {
                             for i in 0..self.profiles.len() {
-                                if ui.selectable_label(i == 0, &self.profiles[i].name).clicked() {
+                                if ui
+                                    .selectable_label(i == 0, &self.profiles[i].name)
+                                    .clicked()
+                                {
                                     self.profiles.swap(0, i);
                                 }
                             }
                         });
                     ui.text_edit_singleline(&mut self.profiles[0].name);
                     if ui.button("Новый профиль").clicked() {
-                        self.profiles.insert(0, Profile { name: "Новый".into(), workers: 0 });
+                        self.profiles.insert(
+                            0,
+                            Profile {
+                                name: "Новый".into(),
+                                workers: 0,
+                            },
+                        );
                     }
-                    if self.profiles.len() > 1 && ui.button("Убрать из списка").clicked() {
+                    if self.profiles.len() > 1 && ui.button("Убрать из списка").clicked()
+                    {
                         self.profiles.remove(0);
                     }
                 }
                 2 => {
                     ui.label(&self.hardware);
                     let max = thread::available_parallelism().map_or(1, usize::from);
-                    ui.add(egui::Slider::new(&mut self.profiles[0].workers, 0..=max).text("потоков"));
+                    ui.add(
+                        egui::Slider::new(&mut self.profiles[0].workers, 0..=max).text("потоков"),
+                    );
                     ui.label("0 — автоматически. Тест выполняет 32 768 вычислительных задач.");
                     if self.job.is_none() {
                         if ui.button("Запустить тест CPU").clicked() {
@@ -192,14 +220,16 @@ impl eframe::App for Launcher {
                     ui.label(&self.gpu);
                     ui.label("VRAM · нет измерений");
                     ui.separator();
-                    let logs = fs::read_to_string(self.root.join("logs/launcher.log")).unwrap_or_default();
+                    let logs =
+                        fs::read_to_string(self.root.join("logs/launcher.log")).unwrap_or_default();
                     for line in logs.lines().rev().take(6) {
                         ui.monospace(line);
                     }
                 }
             }
             ui.add_space(20.0);
-            if matches!(self.page, 1 | 2) && ui.button("Сохранить профили").clicked() {
+            if matches!(self.page, 1 | 2) && ui.button("Сохранить профили").clicked()
+            {
                 let message = match save(&self.root, &self.profiles) {
                     Ok(()) => "Профили сохранены".into(),
                     Err(e) => e.to_string(),
@@ -224,11 +254,17 @@ fn main() -> Result<(), Error> {
         let _ = adapters();
         return Ok(());
     }
-    let root = PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust");
+    let root =
+        PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust");
     prepare(&root)?;
     let profiles = load(&root)?;
     let core = Core::new(0)?;
-    let hardware = format!("{} ядер · {} логических · авто: {}", core.physical, core.logical, core.workers());
+    let hardware = format!(
+        "{} ядер · {} логических · авто: {}",
+        core.physical,
+        core.logical,
+        core.workers()
+    );
     drop(core);
     let launcher = Launcher {
         gpu: adapters(),
@@ -241,13 +277,19 @@ fn main() -> Result<(), Error> {
         status: String::new(),
     };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([850.0, 490.0]).with_min_inner_size([750.0, 460.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([850.0, 490.0])
+            .with_min_inner_size([750.0, 460.0]),
         ..Default::default()
     };
-    eframe::run_native("Minecraft Rust Launcher", options, Box::new(move |cc| {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        Ok(Box::new(launcher))
-    }))?;
+    eframe::run_native(
+        "Minecraft Rust Launcher",
+        options,
+        Box::new(move |cc| {
+            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            Ok(Box::new(launcher))
+        }),
+    )?;
     Ok(())
 }
 
