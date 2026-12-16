@@ -31,7 +31,9 @@ struct Entry {
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, Error> {
     let mut bytes = Vec::new();
     let limit = 16 * 1024 * 1024;
-    fs::File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    fs::File::open(path)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err("Слишком большой индекс".into());
     }
@@ -75,7 +77,10 @@ pub fn catalog(source: &Path, destination: &Path) -> Result<String, Error> {
     serde_json::to_writer(&mut tmp, &references)?;
     tmp.as_file().sync_all()?;
     tmp.persist(destination.join("catalog-1.20.1.json"))?;
-    Ok(format!("Ссылок: {} · Пропущено: {missing}", references.len()))
+    Ok(format!(
+        "Ссылок: {} · Пропущено: {missing}",
+        references.len()
+    ))
 }
 
 #[test]

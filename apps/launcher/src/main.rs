@@ -227,7 +227,8 @@ impl eframe::App for Launcher {
                     ui.label("Индексируются ссылки на доступные файлы по размеру и имени.");
                     ui.label("Архив клиента не распаковывается. Лицензия не проверяется.");
                     if self.job.is_none() {
-                        if ui.button("Импортировать индекс ресурсов").clicked() {
+                        if ui.button("Импортировать индекс ресурсов").clicked()
+                        {
                             let parent = self.root.parent().unwrap_or(&self.root);
                             let source = parent.join(".minecraft");
                             let dest = self.root.join("assets");
@@ -297,7 +298,9 @@ fn main() -> Result<(), Error> {
     };
     let root = match &sandbox {
         Some(dir) => dir.path().to_owned(),
-        None => PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust"),
+        None => {
+            PathBuf::from(env::var_os("APPDATA").ok_or("APPDATA missing")?).join("MinecraftRust")
+        }
     };
     prepare(&root)?;
     let profiles = load(&root)?;
